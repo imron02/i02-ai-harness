@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "blockingFindings"],
+  "properties": {
+    "summary": { "type": "string" },
+    "blockingFindings": { "type": "array", "items": { "type": "string" } }
+  }
+}

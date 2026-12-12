@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "summary", "plan", "todo", "findings", "tests"],
+  "properties": {
+    "status": { "type": "string", "enum": ["done", "actionable", "no-change", "blocked"] },
+    "summary": { "type": "string" },
+    "plan": { "type": "string" },
+    "todo": { "type": "string" },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "category", "detail"],
+        "properties": {
+          "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+          "category": { "type": "string", "enum": ["correctness", "security", "performance", "maintainability"] },
+          "detail": { "type": "string" }
+        }
+      }
+    },
+    "tests": { "type": "array", "items": { "type": "string" } }
+  }
+}

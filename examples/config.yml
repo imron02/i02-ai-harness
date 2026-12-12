@@ -1,0 +1,30 @@
+modelRoles:
+  default: deepseek/deepseek-v4-flash
+  plan: deepseek/deepseek-v4-flash
+  review: deepseek/deepseek-v4-flash
+
+retry:
+  enabled: true
+  modelFallback: true
+  fallbackChains:
+    default:
+      - deepseek/deepseek-v4-flash
+    plan:
+      - deepseek/deepseek-v4-flash
+    review:
+      - deepseek/deepseek-v4-flash
+
+tools:
+  approvalMode: write
+  approval:
+    bash: prompt
+  intentTracing: true
+
+compaction:
+  enabled: true
+  thresholdPercent: 80
+
+task:
+  batch: true
+  async:
+    enabled: false

@@ -1,0 +1,113 @@
+{
+  "sources": {
+    "addy": {
+      "repo": "addyosmani/agent-skills",
+      "commit": "d542371aea354326f18b26bec15e1c983f1a93da",
+      "directory": "skills"
+    },
+    "laravel": {
+      "repo": "laravel/boost",
+      "commit": "2491c9258645fe0fa12bfafeb1e90d40b96341b9",
+      "directory": ".ai/laravel/skill"
+    },
+    "nextjs": {
+      "repo": "vercel/next.js",
+      "commit": "95c7381e74e69cade0b88edbfef70b4f86d1e803",
+      "directory": "skills"
+    },
+    "expo": {
+      "repo": "expo/skills",
+      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
+      "directory": "plugins/expo/skills"
+    },
+    "caveman": {
+      "repo": "JuliusBrussee/caveman",
+      "commit": "5a2b9b5909e8f72bc3358a00e94f3249f38911e1",
+      "directory": "plugins/caveman/skills"
+    }
+  },
+  "general": {
+    "planning-and-task-breakdown": "addy",
+    "incremental-implementation": "addy",
+    "test-driven-development": "addy",
+    "debugging-and-error-recovery": "addy",
+    "code-review-and-quality": "addy",
+    "code-simplification": "addy",
+    "interview-me": "addy",
+    "spec-driven-development": "addy",
+    "api-and-interface-design": "addy",
+    "frontend-ui-engineering": "addy",
+    "browser-testing-with-devtools": "addy",
+    "security-and-hardening": "addy",
+    "performance-optimization": "addy",
+    "deprecation-and-migration": "addy",
+    "caveman": "caveman/caveman",
+    "ultracave": "caveman/ultracave",
+    "caveman-compress": "caveman/caveman-compress",
+    "caveman-commit": "caveman/caveman-commit"
+  },
+  "profiles": {
+    "laravel": {
+      "manifest": "composer.json",
+      "dependency": "laravel/framework",
+      "skills": {
+        "laravel-best-practices": "laravel",
+        "fluxui-development": "laravel/fluxui-development",
+        "folio-routing": "laravel/folio-routing",
+        "infer-conventions": "laravel/infer-conventions",
+        "inertia-react-development": "laravel/inertia-react-development",
+        "inertia-svelte-development": "laravel/inertia-svelte-development",
+        "inertia-vue-development": "laravel/inertia-vue-development",
+        "livewire-development": "laravel/livewire-development",
+        "mcp-development": "laravel/mcp-development",
+        "pennant-development": "laravel/pennant-development",
+        "pest-testing": "laravel/pest-testing",
+        "tailwindcss-development": "laravel/tailwindcss-development",
+        "volt-development": "laravel/volt-development",
+        "wayfinder-development": "laravel/wayfinder-development"
+      }
+    },
+    "nextjs": {
+      "manifest": "package.json",
+      "dependency": "next",
+      "skills": {
+        "next-dev-loop": "nextjs/next-dev-loop",
+        "next-bundle-optimizer": "nextjs/next-bundle-optimizer",
+        "next-cache-components-adoption": "nextjs/next-cache-components-adoption",
+        "next-cache-components-optimizer": "nextjs/next-cache-components-optimizer",
+        "next-partial-prefetching-adoption": "nextjs/next-partial-prefetching-adoption",
+        "next-partial-prefetching-optimizer": "nextjs/next-partial-prefetching-optimizer"
+      }
+    },
+    "expo": {
+      "manifest": "package.json",
+      "dependency": "expo",
+      "skills": {
+        "expo-animation": "expo/expo-animation",
+        "expo-app-clip": "expo/expo-app-clip",
+        "expo-brownfield": "expo/expo-brownfield",
+        "expo-data-fetching": "expo/expo-data-fetching",
+        "expo-design-system": "expo/expo-design-system",
+        "expo-dev-client": "expo/expo-dev-client",
+        "expo-dom": "expo/expo-dom",
+        "expo-examples": "expo/expo-examples",
+        "expo-module": "expo/expo-module",
+        "expo-native-ui": "expo/expo-native-ui",
+        "expo-overview": "expo",
+        "expo-project-structure": "expo/expo-project-structure",
+        "expo-router": "expo/expo-router",
+        "expo-ui": "expo/expo-ui",
+        "expo-upgrade": "expo/expo-upgrade",
+        "expo-web-to-native": "expo/expo-web-to-native",
+        "eas-app-stores": "expo/eas-app-stores",
+        "eas-hosting": "expo/eas-hosting",
+        "eas-observe": "expo/eas-observe",
+        "eas-simulator": "expo/eas-simulator",
+        "eas-update": "expo/eas-update",
+        "eas-update-insights": "expo/eas-update-insights",
+        "eas-workflows": "expo/eas-workflows"
+      },
+      "optional": {}
+    }
+  }
+}
