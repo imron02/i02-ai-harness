@@ -34,6 +34,10 @@
       "repo": "laravel/boost",
       "commit": "436fa9e354b100e9eef121df439e6e2cc0b31ce2",
       "directory": ".ai/pest/4/skill"
+    },
+    "local": {
+      "local": true,
+      "directory": "skills"
     }
   },
   "general": {
@@ -54,7 +58,8 @@
     "caveman": "caveman/caveman",
     "ultracave": "caveman/ultracave",
     "caveman-compress": "caveman/caveman-compress",
-    "caveman-commit": "caveman/caveman-commit"
+    "caveman-commit": "caveman/caveman-commit",
+    "harness": "local/harness"
   },
   "profiles": {
     "laravel": {

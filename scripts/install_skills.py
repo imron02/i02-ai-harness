@@ -92,6 +92,8 @@ def _replace_package(target, staged, destination, backup):
 
 
 def _fetch_source(staging, source, descriptor, origin, mirror, git_env):
+    if descriptor.get("local"):
+        return Path(__file__).resolve().parent.parent
     checkout = staging / f"checkout-{source}"
     if not checkout.exists():
         remote = str((mirror / descriptor["repo"]).resolve()) if mirror else f"https://github.com/{descriptor['repo']}.git"
