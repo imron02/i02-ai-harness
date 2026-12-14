@@ -1,6 +1,8 @@
-# Agent Skills Installer
+# Agent Skills & Harness
 
-Install selected skills from [the catalog](scripts/skills-catalog.json) for Codex, Oh My Pi (OMP), and OpenCode. The three agents discover skills from the same `.agents/skills` directories.
+This project provides a curated [skills catalog](scripts/skills-catalog.json) and the Harness skill for coordinating Herdr-based development workflows. Install selected skills for Codex, Oh My Pi (OMP), and OpenCode; all three agents discover skills from the same `.agents/skills` directories.
+
+The catalog includes general-purpose skills, profiles for Laravel, Next.js, Expo, and Astro, and the local Harness skill. Harness guides a Lead agent through planning, implementation, review, and QA using Herdr worker panes. See [`skills/harness/SKILL.md`](skills/harness/SKILL.md) for its workflow and supported agent commands.
 
 ## Install
 
@@ -11,7 +13,7 @@ Run from this checkout with Python 3 and Git. The installer fetches the catalogâ
 | Global for your user | `python3 scripts/install_skills.py --global` | `~/.agents/skills` |
 | An existing project | `python3 scripts/install_skills.py --project /path/to/project` | `/path/to/project/.agents/skills` |
 
-The installer prompts before installing. Global installs offer all general skills or a custom selection. Project installs detect a supported framework from its manifest and ask you to confirm it. Answer yes to use the detected profile, then choose whether to also install Harness. Answer no to the framework confirmation to choose a different profile, including standalone Harness. If none is detected, choose a profile. Existing unselected skills remain untouched. Existing selected skills prompt for replacement; default answer keeps the existing skill. Confirming replacement overwrites it, including local edits. Use `--project .` to install in the current directory. Add `--dry-run` to list selected destinations without writing files or contacting GitHub.
+The installer prompts before installing. Global installs offer all general skills or a custom selection. Project installs detect a supported framework from its manifest and ask you to confirm it. Answer yes to use the detected profile, then choose whether to also install Harness. Answer no to the framework confirmation to choose a different profile, including the standalone Harness profile. If none is detected, choose a profile. Existing unselected skills remain untouched. Existing selected skills prompt for replacement; the default keeps the existing skill. Confirming replacement overwrites it, including local edits. Use `--project .` to install in the current directory. Add `--dry-run` to list selected destinations without writing files or contacting GitHub.
 
 Project installs also create `.harness/config.json` with the [default Codex worker models](skills/harness/SKILL.md#reconcile-worker-tabs-and-panes), keyed by Herdr pane label. Set a pane's value to `"auto"` to use its manually configured Herdr model. Rerunning the installer preserves an existing config.
 
