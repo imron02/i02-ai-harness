@@ -17,6 +17,9 @@ def mirror_catalog(checkout, mirrors):
     for profile in catalog["profiles"].values():
         selections.extend((profile["skills"], profile.get("optional", {})))
     for key, source in catalog["sources"].items():
+        if source.get("local"):
+            shutil.copytree(ROOT / source["directory"], checkout / source["directory"])
+            continue
         repo = mirrors / source["repo"]
         repo.mkdir(parents=True, exist_ok=True)
         git = ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.com",
@@ -73,27 +76,57 @@ def main():
         run(code=2)
         run("--global", "--project", str(project), code=2)
         run("--project", str(root / "missing"), code=1)
+        config = project / ".harness/config.json"
         for base, args in ((home, ("--global",)), (project, ("--project", str(project)))):
             target = base / ".agents" / "skills"
             output = run(*args, "--dry-run")
-            assert set(output.splitlines()) == {f"Would install: {target / name}" for name in names}
+            expected = {f"Would install: {target / name}" for name in names}
+            if base == project:
+                expected.add(f"Would create: {config}")
+            assert set(output.splitlines()) == expected
             assert not list(base.iterdir())
             output = run(*args)
-            assert set(output.splitlines()) == {f"Installed: {target / name}" for name in names}
+            expected = {f"Installed: {target / name}" for name in names}
+            if base == project:
+                expected.add(f"Created: {config}")
+            assert set(output.splitlines()) == expected
             assert {entry.name for entry in target.iterdir()} == names
             for name in names:
                 assert (target / name / "SKILL.md").is_file()
-                assert (target / name / "references/notes.md").is_file()
+                if name != "harness":
+                    assert (target / name / "references/notes.md").is_file()
+            assert (target / "harness/SKILL.md").read_bytes() == (ROOT / "skills/harness/SKILL.md").read_bytes()
             skill = target / "incremental-implementation"
             assert (skill / "references/upstream/definition-of-done.md").is_file()
             assert "references/upstream/definition-of-done.md" in (skill / "SKILL.md").read_text()
             pest = target / "pest-testing"
             assert "```sh\nphp artisan test\n```" in (pest / "SKILL.md").read_text()
             assert not (pest / "SKILL.blade.php").exists()
-            assert {entry.name for entry in base.iterdir()} == {".agents"}
+            expected_dirs = {".agents", ".harness"} if base == project else {".agents"}
+            assert {entry.name for entry in base.iterdir()} == expected_dirs
             assert set(run(*args).splitlines()) == {f"OK: {name}" for name in names}
 
+        assert json.loads(config.read_text()) == {
+            "models": {
+                "developer-1": "gpt-6-luna",
+                "developer-2": "gpt-6.2-sol",
+                "developer-3": "gpt-6-luna",
+                "devqa-1": "gpt-6.2-sol",
+                "devqa-2": "gpt-6-luna",
+                "devqa-3": "gpt-6-luna",
+            }
+        }
+        custom_config = b'{ "models": { "developer-1": "auto" } }\n'
+        config.write_bytes(custom_config)
+        assert f"Would create: {config}" not in run("--project", str(project), "--dry-run")
+        assert f"Created: {config}" not in run("--project", str(project))
+        assert config.read_bytes() == custom_config
+
         global_skills = home / ".agents/skills"
+        local_source = scripts.parent / "skills/harness/SKILL.md"
+        local_source.write_text(local_source.read_text() + "\nUpdated local Harness skill.\n")
+        assert f"Installed: {global_skills / 'harness'}" in run("--global")
+        assert (global_skills / "harness/SKILL.md").read_bytes() == local_source.read_bytes()
         unmanaged = global_skills / "caveman"
         (unmanaged / ".i02-harness.json").unlink()
         custom = unmanaged / "SKILL.md"
@@ -126,7 +159,7 @@ def main():
         assert "Unsafe directory" in run("--project", str(linked), code=1)
         assert not list(outside.iterdir())
 
-    print(f"PASS: {len(names)} catalog skills, both scopes, dry runs, updates, and conflict handling")
+    print(f"PASS: {len(names)} catalog skills, both scopes, Harness config, dry runs, updates, and conflict handling")
 
 
 if __name__ == "__main__":

@@ -12,7 +12,18 @@ import sys
 import tempfile
 
 CATALOG = Path(__file__).resolve().with_name("skills-catalog.json")
+CHECKOUT = CATALOG.parent.parent
 RECEIPT = ".i02-harness.json"
+HARNESS_CONFIG = {
+    "models": {
+        "developer-1": "gpt-6-luna",
+        "developer-2": "gpt-6.2-sol",
+        "developer-3": "gpt-6-luna",
+        "devqa-1": "gpt-6.2-sol",
+        "devqa-2": "gpt-6-luna",
+        "devqa-3": "gpt-6-luna",
+    }
+}
 
 
 def read_json(path):
@@ -43,6 +54,10 @@ def source_details(catalog, reference, name):
     source, _, directory = reference.partition("/")
     descriptor = catalog["sources"][source]
     relative = Path(descriptor["directory"]) / (directory or name)
+    if descriptor.get("local"):
+        files = json.dumps(_inventory(CHECKOUT / relative), sort_keys=True)
+        digest = hashlib.sha256(files.encode("utf-8")).hexdigest()
+        return source, descriptor, relative, f"local@{digest}:{relative.as_posix()}"
     origin = f"{descriptor['repo']}@{descriptor['commit']}:{relative.as_posix()}"
     if descriptor["repo"] == "laravel/boost":
         origin += "#standalone-markdown"
@@ -93,7 +108,7 @@ def _replace_package(target, staged, destination, backup):
 
 def _fetch_source(staging, source, descriptor, origin, mirror, git_env):
     if descriptor.get("local"):
-        return Path(__file__).resolve().parent.parent
+        return CHECKOUT
     checkout = staging / f"checkout-{source}"
     if not checkout.exists():
         remote = str((mirror / descriptor["repo"]).resolve()) if mirror else f"https://github.com/{descriptor['repo']}.git"
@@ -135,7 +150,8 @@ def _prepare_boost_markdown(package):
 
 def _stage_package(staging, checkout, relative, descriptor, name, origin):
     skill = checkout / relative
-    boost = descriptor["repo"] == "laravel/boost"
+    repo = descriptor.get("repo")
+    boost = repo == "laravel/boost"
     if not (skill / "SKILL.md").is_file() and not (boost and (skill / "SKILL.blade.php").is_file()):
         raise ValueError(f"Invalid skill package: {name}")
     _inventory(skill)
@@ -150,7 +166,7 @@ def _stage_package(staging, checkout, relative, descriptor, name, origin):
     header = re.match(r"^---\n(.*?)\n---(?:\n|$)", document, re.S)
     if not header or not re.search(rf"^name:[ \t]*['\"]?{re.escape(name)}['\"]?[ \t]*$", header[1], re.M):
         raise ValueError(f"Expected SKILL.md name {name}")
-    if descriptor["repo"] == "addyosmani/agent-skills":
+    if repo == "addyosmani/agent-skills":
         # Bundle references linked from Addy's SKILL.md.
         def bundle(match):
             relative = match[1]
@@ -230,6 +246,29 @@ def install(root, catalog, dry_run=False):
         lock.rmdir()
 
 
+def _seed_harness_config(project, dry_run):
+    directory = project / ".harness"
+    if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        raise ValueError(f"Unsafe directory: {directory}")
+    config = directory / "config.json"
+    if config.exists() or config.is_symlink():
+        return
+    if dry_run:
+        print(f"Would create: {config}")
+        return
+
+    directory.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="config-", dir=directory) as staging:
+        staged = Path(staging) / config.name
+        staged.write_text(json.dumps(HARNESS_CONFIG, indent=2) + "\n", encoding="utf-8")
+        # Publish the complete file without replacing a config created in the meantime.
+        try:
+            os.link(staged, config)
+        except FileExistsError:
+            return
+    print(f"Created: {config}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     scope = parser.add_mutually_exclusive_group(required=True)
@@ -245,6 +284,8 @@ def main(argv=None):
         if not base.is_dir():
             raise ValueError(f"Expected an existing directory: {base}")
         install(base / ".agents", read_json(CATALOG), dry_run=options.dry_run)
+        if options.project is not None:
+            _seed_harness_config(base, options.dry_run)
     except (OSError, ValueError, KeyError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
