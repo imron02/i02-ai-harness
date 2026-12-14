@@ -130,6 +130,11 @@
       "skills": {
         "astro-best-practices": "astro"
       }
+    },
+    "harness": {
+      "skills": {
+        "harness": "local/harness"
+      }
     }
   }
 }

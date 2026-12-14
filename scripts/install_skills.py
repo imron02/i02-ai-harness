@@ -50,6 +50,94 @@ def catalog_entries(catalog):
     return entries
 
 
+def _detect_profile(catalog, project):
+    for name, profile in catalog["profiles"].items():
+        if "manifest" not in profile or "dependency" not in profile:
+            continue
+        manifest = project / profile["manifest"]
+        if manifest.is_symlink() or not manifest.is_file():
+            continue
+        try:
+            data = read_json(manifest)
+        except (OSError, ValueError):
+            continue
+        section_names = ("require", "require-dev") if manifest.name == "composer.json" else (
+            "dependencies", "devDependencies"
+        )
+        if any(
+            isinstance(data.get(section), dict) and profile["dependency"] in data[section]
+            for section in section_names
+        ):
+            return name
+    return None
+
+
+def _radio(title, choices):
+    print(title)
+    for index, choice in enumerate(choices, 1):
+        print(f"  ( ) {index}) {choice}")
+    while True:
+        print(f"Choose [1-{len(choices)}]:")
+        answer = input().strip()
+        try:
+            selection = int(answer)
+        except ValueError:
+            selection = 0
+        if 1 <= selection <= len(choices):
+            return choices[selection - 1]
+        print("Choose a listed number.")
+
+
+def _checkbox(title, choices):
+    print(title)
+    for index, choice in enumerate(choices, 1):
+        print(f"  [ ] {index}) {choice}")
+    print("Enter numbers separated by commas. Enter 'all' for all.")
+    while True:
+        print("Skills:")
+        answer = input().strip().lower()
+        if answer == "all":
+            return list(choices)
+        try:
+            selected = sorted({int(value.strip()) for value in answer.split(",") if value.strip()})
+        except ValueError:
+            selected = []
+        if selected and all(1 <= index <= len(choices) for index in selected):
+            return [choices[index - 1] for index in selected]
+        print("Choose one or more listed numbers, or 'all'.")
+
+
+def select_entries(catalog, global_scope, project):
+    catalog_entries(catalog)
+    if global_scope:
+        general = catalog["general"]
+        choice = _radio("Global install: choose skill set", ["Install all general skills", "Choose skills"])
+        if choice == "Install all general skills":
+            return general
+        names = _checkbox("Select general skills", list(general))
+        return {name: general[name] for name in names}
+
+    profiles = catalog["profiles"]
+    detected = _detect_profile(catalog, project)
+    confirmed_detection = False
+    if detected:
+        print(f"Detected {detected} framework. Is this correct? [Y/n]:")
+        answer = input().strip().lower()
+        confirmed_detection = answer in ("", "y", "yes")
+        selected = detected if confirmed_detection else None
+    else:
+        print("No supported framework detected.")
+        selected = None
+    if selected is None:
+        selected = _radio("Choose framework profile", list(profiles))
+    entries = profiles[selected]["skills"]
+    if confirmed_detection:
+        print("Also install Harness? [y/N]:")
+        if input().strip().lower() in ("y", "yes"):
+            entries = {**entries, **profiles["harness"]["skills"]}
+    return entries
+
+
 def source_details(catalog, reference, name):
     source, _, directory = reference.partition("/")
     descriptor = catalog["sources"][source]
@@ -93,17 +181,49 @@ def _restore_backup(target, destination, backup, receipt):
 
 def _replace_package(target, staged, destination, backup):
     target.mkdir(exist_ok=True)
-    if destination.exists():
+    original_receipt = None
+    replacing = destination.exists()
+    if replacing:
+        receipt = destination / RECEIPT
+        if receipt.is_symlink():
+            raise ValueError(f"Unsafe skill file: {receipt}")
+        if receipt.exists():
+            original_receipt = receipt.read_bytes()
+        inventory = _inventory(destination)
+        try:
+            origin = read_json(receipt).get("origin", "replacement-backup")
+        except ValueError:
+            origin = "replacement-backup"
+        metadata = json.dumps({"origin": origin, "files": inventory}, indent=2) + "\n"
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=destination, prefix=f".{RECEIPT}.", delete=False
+        ) as receipt_file:
+            receipt_temp = Path(receipt_file.name)
+            receipt_file.write(metadata)
+        try:
+            receipt_temp.replace(receipt)
+        finally:
+            receipt_temp.unlink(missing_ok=True)
         destination.rename(backup)
     try:
         staged.rename(destination)
     except OSError:
         if backup.exists():
             backup.rename(destination)
+            restored_receipt = destination / RECEIPT
+            if original_receipt is None:
+                restored_receipt.unlink(missing_ok=True)
+            else:
+                restored_receipt.write_bytes(original_receipt)
         raise
     if backup.exists():
         shutil.rmtree(backup)
     print(f"Installed: {destination}")
+
+
+def _confirm_replace(name):
+    print(f"Skill exists: {name}. Replace? [y/N]")
+    return input().strip().lower() in ("y", "yes")
 
 
 def _fetch_source(staging, source, descriptor, origin, mirror, git_env):
@@ -190,8 +310,8 @@ def _stage_package(staging, checkout, relative, descriptor, name, origin):
     return staged
 
 
-def install(root, catalog, dry_run=False):
-    entries = catalog_entries(catalog)
+def install(root, catalog, entries=None, dry_run=False):
+    entries = catalog_entries(catalog) if entries is None else entries
     state = root / ".i02-harness"
     target = root / "skills"
     for directory in (root, state, target):
@@ -228,14 +348,8 @@ def install(root, catalog, dry_run=False):
                 definition = destination / "SKILL.md"
                 if definition.is_symlink() or not definition.is_file():
                     raise ValueError(f"CONFLICT: {name}")
-                if not receipt.exists() and not receipt.is_symlink():
-                    print(f"EXISTING: {name}")
-                    continue
-                saved = read_json(receipt)
-                if saved.get("files") != _inventory(destination):
-                    raise ValueError(f"MODIFIED: {name}")
-                if saved.get("origin") == origin:
-                    print(f"OK: {name}")
+                if not _confirm_replace(name):
+                    print(f"Kept: {name}")
                     continue
             checkout = _fetch_source(staging, source, descriptor, origin, mirror, git_env)
             staged = _stage_package(staging, checkout, relative, descriptor, name, origin)
@@ -272,7 +386,7 @@ def _seed_harness_config(project, dry_run):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     scope = parser.add_mutually_exclusive_group(required=True)
-    scope.add_argument("--global", action="store_true", help="Install into ~/.agents/skills")
+    scope.add_argument("--global", dest="global_scope", action="store_true", help="Install into ~/.agents/skills")
     scope.add_argument("--project", type=Path, metavar="PATH",
                        help="Install into PATH/.agents/skills")
     parser.add_argument("--dry-run", action="store_true", help="List destinations without installing")
@@ -283,10 +397,12 @@ def main(argv=None):
         base = base.expanduser().resolve()
         if not base.is_dir():
             raise ValueError(f"Expected an existing directory: {base}")
-        install(base / ".agents", read_json(CATALOG), dry_run=options.dry_run)
+        catalog = read_json(CATALOG)
+        entries = select_entries(catalog, options.global_scope, base)
+        install(base / ".agents", catalog, entries=entries, dry_run=options.dry_run)
         if options.project is not None:
             _seed_harness_config(base, options.dry_run)
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, EOFError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     return 0
