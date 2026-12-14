@@ -1,13 +1,13 @@
-"""Installer smoke test. Run with python3.15 tests/install.py."""
+"""Installer smoke test. Run with python3 tests/install.py."""
+import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-import json
-import os
-import shutil
-import sys
 
 
 def mirror_catalog(checkout, mirrors):
@@ -18,7 +18,7 @@ def mirror_catalog(checkout, mirrors):
         selections.extend((profile["skills"], profile.get("optional", {})))
     for key, source in catalog["sources"].items():
         repo = mirrors / source["repo"]
-        repo.mkdir(parents=True)
+        repo.mkdir(parents=True, exist_ok=True)
         git = ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.com",
                "-c", "commit.gpgSign=false"]
         subprocess.run([*git, "init", "-q"], check=True)
@@ -29,7 +29,13 @@ def mirror_catalog(checkout, mirrors):
                     skill = repo / source["directory"] / (directory or name)
                     skill.mkdir(parents=True, exist_ok=True)
                     shared = "\nSee ../../references/definition-of-done.md.\n" if key == "addy" else ""
-                    (skill / "SKILL.md").write_text(f"---\nname: {name}\n---\n# {name}\n{shared}")
+                    filename = "SKILL.md"
+                    if key.startswith("laravel"):
+                        filename = "SKILL.blade.php"
+                        shared = ('\n@boostsnippet("Example", "sh")\n'
+                                  "{{ $assist->artisanCommand('test') }}\n@endboostsnippet\n")
+                    (skill / filename).write_text(
+                        f"---\nname: {name}\ndescription: Test fixture for {name}.\n---\n# {name}\n{shared}")
                     (skill / "references").mkdir(exist_ok=True)
                     (skill / "references/notes.md").write_text(f"Notes for {name}.\n")
         if key == "addy":
@@ -39,77 +45,89 @@ def mirror_catalog(checkout, mirrors):
         subprocess.run([*git, "commit", "-qm", "fixtures"], check=True)
         source["commit"] = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
     path.write_text(json.dumps(catalog))
+    return catalog, {name for selection in selections for name in selection}
 
 
-if __name__ == "__main__":
+def main():
     with tempfile.TemporaryDirectory() as temp:
-        for args in (["--help"], ["setup", "--project", temp, "--stack", "nextjs", "--agent", "codex"]):
-            result = subprocess.run([str(ROOT / "harness"), *args], capture_output=True, text=True)
-            assert result.returncode == 0, result.stderr
-        assert (Path(temp) / ".harness/config.json").exists()
-    print("PASS: Python launcher and project setup")
+        root = Path(temp).resolve()
+        scripts = root / "checkout" / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("install_skills.py", "skills-catalog.json"):
+            shutil.copyfile(ROOT / "scripts" / name, scripts / name)
+        mirrors = root / "mirrors"
+        catalog, names = mirror_catalog(scripts.parent, mirrors)
 
-    with tempfile.TemporaryDirectory() as temp:
-        root = Path(temp)
-        checkout = root / "harness"
-        for directory in ("scripts", "templates", "core"):
-            shutil.copytree(ROOT / directory, checkout / directory,
-                            ignore=shutil.ignore_patterns("__pycache__"))
-        mirror_catalog(checkout, root / "mirrors")
-        agents = root / "global" / ".agents"
+        home = root / "home"
         project = root / "project"
+        home.mkdir()
         project.mkdir()
-        (project / "package.json").write_text('{"dependencies":{"expo":"*"}}')
-        fake_bin = root / "bin"
-        fake_bin.mkdir()
-        fake_agent = fake_bin / "omp"
-        fake_agent.write_text("#!/usr/bin/env python3.15\n")
-        fake_agent.chmod(0o755)
-        fake_rtk = fake_bin / "rtk"
-        fake_rtk.write_text("#!/usr/bin/env python3.15\nimport sys\n"
-                            "print('rtk test' if '--version' in sys.argv else 'Global extension: test (up to date)')\n")
-        fake_rtk.chmod(0o755)
-        env = {**os.environ, "I02_AGENTS_DIR": str(agents), "I02_SKILL_MIRROR": str(root / "mirrors"),
-               "I02_HARNESS_CONFIG": str(root / "global.json"), "PATH": f"{fake_bin}:{os.environ['PATH']}"}
+        env = {**os.environ, "HOME": str(home), "I02_SKILL_MIRROR": str(mirrors)}
 
-        def run(script, *args, code=0):
-            result = subprocess.run([sys.executable, str(checkout / "scripts" / script), *args, "--agent", "omp"],
+        def run(*args, code=0):
+            result = subprocess.run([sys.executable, str(scripts / "install_skills.py"), *args],
                                     env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
             assert result.returncode == code, result.stdout + result.stderr
             return result.stdout + result.stderr
 
-        run("install_skills.py", "--global", "--skill", "feature-development", code=1)
-        run("install_skills.py", "--global", "--skill", "incremental-implementation")
-        assert (agents / "skills/incremental-implementation/SKILL.md").is_file()
-        assert not (agents / "skills/spec-driven-development").exists()
-        run("install_skills.py", "--global", "--all")
-        assert (agents / "skills/spec-driven-development/SKILL.md").is_file()
-        assert not (agents / "skills/expo-animation").exists()
-        run("setup_project.py", str(project), "--all")
-        instructions = project / "AGENTS.md"
-        assert "## Expo\n" in instructions.read_text()
-        assert not (project / ".agents/skills/expo-guide").exists()
-        assert not (project / ".agents/skills/react-native-guide").exists()
-        animation = project / ".agents/skills/expo-animation/SKILL.md"
-        assert animation.is_file()
-        instructions.write_text("custom instructions\n")
-        run("setup_project.py", str(project), "--all")
-        assert instructions.read_text() == "custom instructions\n"
-        run("install_skills.py", "--project", str(project), "--all")
-        run("update.py", "--project", str(project))
-        run("doctor.py", "--project", str(project))
-        run("setup_project.py", str(project), "--stack", "unknown", code=1)
-        run("install_skills.py", "--global", code=1)
-        animation.write_text(animation.read_text() + "local edit\n")
-        run("update.py", "--project", str(project), code=1)
-        run("doctor.py", "--project", str(project), code=1)
-        assert "local edit" in animation.read_text()
+        run(code=2)
+        run("--global", "--project", str(project), code=2)
+        run("--project", str(root / "missing"), code=1)
+        for base, args in ((home, ("--global",)), (project, ("--project", str(project)))):
+            target = base / ".agents" / "skills"
+            output = run(*args, "--dry-run")
+            assert set(output.splitlines()) == {f"Would install: {target / name}" for name in names}
+            assert not list(base.iterdir())
+            output = run(*args)
+            assert set(output.splitlines()) == {f"Installed: {target / name}" for name in names}
+            assert {entry.name for entry in target.iterdir()} == names
+            for name in names:
+                assert (target / name / "SKILL.md").is_file()
+                assert (target / name / "references/notes.md").is_file()
+            skill = target / "incremental-implementation"
+            assert (skill / "references/upstream/definition-of-done.md").is_file()
+            assert "references/upstream/definition-of-done.md" in (skill / "SKILL.md").read_text()
+            pest = target / "pest-testing"
+            assert "```sh\nphp artisan test\n```" in (pest / "SKILL.md").read_text()
+            assert not (pest / "SKILL.blade.php").exists()
+            assert {entry.name for entry in base.iterdir()} == {".agents"}
+            assert set(run(*args).splitlines()) == {f"OK: {name}" for name in names}
+
+        global_skills = home / ".agents/skills"
+        unmanaged = global_skills / "caveman"
+        (unmanaged / ".i02-harness.json").unlink()
+        custom = unmanaged / "SKILL.md"
+        custom.write_text("---\nname: 'caveman'\n---\nCustom content\n")
+
+        source = catalog["sources"]["addy"]
+        repo = mirrors / source["repo"]
+        changed = repo / source["directory"] / "incremental-implementation/references/notes.md"
+        changed.write_text("Updated upstream content\n")
+        git = ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+               "-c", "commit.gpgSign=false"]
+        subprocess.run([*git, "commit", "-qam", "update fixture"], check=True)
+        source["commit"] = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+        (scripts / "skills-catalog.json").write_text(json.dumps(catalog))
+        assert "EXISTING: caveman" in run("--global")
+        assert "Custom content" in custom.read_text()
+        assert (global_skills / "incremental-implementation/references/notes.md").read_text() == changed.read_text()
+
+        managed = project / ".agents/skills/planning-and-task-breakdown/SKILL.md"
+        local = managed.read_text() + "\nLocal edit\n"
+        managed.write_text(local)
+        assert "MODIFIED: planning-and-task-breakdown" in run("--project", str(project), code=1)
+        assert managed.read_text() == local
+
         linked = root / "linked"
         (linked / ".agents").mkdir(parents=True)
         outside = root / "outside"
         outside.mkdir()
         (linked / ".agents/skills").symlink_to(outside)
-        assert "Unsafe directory" in run("install_skills.py", "--project", str(linked), "--stack", "expo", code=1)
+        assert "Unsafe directory" in run("--project", str(linked), code=1)
         assert not list(outside.iterdir())
 
-    print("PASS: cross-agent project skills, updates, conflicts and symlinks")
+    print(f"PASS: {len(names)} catalog skills, both scopes, dry runs, updates, and conflict handling")
+
+
+if __name__ == "__main__":
+    main()

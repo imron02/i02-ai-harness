@@ -2,13 +2,13 @@
   "sources": {
     "addy": {
       "repo": "addyosmani/agent-skills",
-      "commit": "d542371aea354326f18b26bec15e1c983f1a93da",
+      "commit": "57d90c8b288b6d87787e6451f24af6e095ef4488",
       "directory": "skills"
     },
     "laravel": {
       "repo": "laravel/boost",
       "commit": "2491c9258645fe0fa12bfafeb1e90d40b96341b9",
-      "directory": ".ai/laravel/skill"
+      "directory": ".ai"
     },
     "nextjs": {
       "repo": "vercel/next.js",
@@ -20,10 +20,20 @@
       "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
       "directory": "plugins/expo/skills"
     },
+    "astro": {
+      "repo": "incluud/astro-agent-skills",
+      "commit": "4b4355ecea8ef4f68c9025f3de5a73c27df59310",
+      "directory": "skills"
+    },
     "caveman": {
       "repo": "JuliusBrussee/caveman",
-      "commit": "5a2b9b5909e8f72bc3358a00e94f3249f38911e1",
-      "directory": "plugins/caveman/skills"
+      "commit": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
+      "directory": "skills"
+    },
+    "laravel-pest": {
+      "repo": "laravel/boost",
+      "commit": "436fa9e354b100e9eef121df439e6e2cc0b31ce2",
+      "directory": ".ai/pest/4/skill"
     }
   },
   "general": {
@@ -51,20 +61,20 @@
       "manifest": "composer.json",
       "dependency": "laravel/framework",
       "skills": {
-        "laravel-best-practices": "laravel",
-        "fluxui-development": "laravel/fluxui-development",
-        "folio-routing": "laravel/folio-routing",
-        "infer-conventions": "laravel/infer-conventions",
-        "inertia-react-development": "laravel/inertia-react-development",
-        "inertia-svelte-development": "laravel/inertia-svelte-development",
-        "inertia-vue-development": "laravel/inertia-vue-development",
-        "livewire-development": "laravel/livewire-development",
-        "mcp-development": "laravel/mcp-development",
-        "pennant-development": "laravel/pennant-development",
-        "pest-testing": "laravel/pest-testing",
-        "tailwindcss-development": "laravel/tailwindcss-development",
-        "volt-development": "laravel/volt-development",
-        "wayfinder-development": "laravel/wayfinder-development"
+        "laravel-best-practices": "laravel/laravel/skill/laravel-best-practices",
+        "fluxui-development": "laravel/fluxui-free/skill/fluxui-development",
+        "folio-routing": "laravel/folio/skill/folio-routing",
+        "infer-conventions": "laravel/boost/skill/infer-conventions",
+        "inertia-react-development": "laravel/inertia-react/2/skill/inertia-react-development",
+        "inertia-svelte-development": "laravel/inertia-svelte/2/skill/inertia-svelte-development",
+        "inertia-vue-development": "laravel/inertia-vue/2/skill/inertia-vue-development",
+        "livewire-development": "laravel/livewire/4/skill/livewire-development",
+        "mcp-development": "laravel/mcp/skill/mcp-development",
+        "pennant-development": "laravel/pennant/skill/pennant-development",
+        "pest-testing": "laravel-pest",
+        "tailwindcss-development": "laravel/tailwindcss/4/skill/tailwindcss-development",
+        "volt-development": "laravel/volt/skill/volt-development",
+        "wayfinder-development": "laravel/wayfinder/skill/wayfinder-development"
       }
     },
     "nextjs": {
@@ -108,6 +118,13 @@
         "eas-workflows": "expo/eas-workflows"
       },
       "optional": {}
+    },
+    "astro": {
+      "manifest": "package.json",
+      "dependency": "astro",
+      "skills": {
+        "astro-best-practices": "astro"
+      }
     }
   }
 }
