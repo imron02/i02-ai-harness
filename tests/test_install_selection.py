@@ -2,11 +2,15 @@
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import skill_prompts as prompts
+
 SPEC = importlib.util.spec_from_file_location("install_skills", ROOT / "scripts/install_skills.py")
 if SPEC is None or SPEC.loader is None:
     raise ImportError("Could not load scripts/install_skills.py")
@@ -15,10 +19,120 @@ SPEC.loader.exec_module(installer)
 
 
 class SelectionTests(unittest.TestCase):
+    def test_description_panel_wraps_and_grows_with_narrower_width(self):
+        description = " ".join(["description"] * 20)
+        panel = prompts._description_panel(lambda: [("", "Description\n" + description)])
+        wide = panel.preferred_height(80, 100).preferred
+        narrow = panel.preferred_height(30, 100).preferred
+        self.assertGreater(narrow, wide)
+        self.assertGreater(narrow, 4)
+
+    def test_interactive_global_selection_opens_picker_directly(self):
+        catalog = installer.read_json(installer.CATALOG)
+        first = next(iter(catalog["general"]))
+        with patch.object(installer, "_is_terminal", return_value=True, create=True):
+            with patch.object(installer, "_checkbox", return_value=[first]) as picker:
+                with patch.object(installer, "_radio", side_effect=AssertionError("unexpected menu")):
+                    selected = installer.select_entries(catalog, global_scope=True, project=ROOT)
+        self.assertEqual(selected, {first: catalog["general"][first]})
+        picker.assert_called_once()
+
+    def test_terminal_existing_skills_offer_safe_bulk_decision(self):
+        with patch.object(installer, "_radio", return_value="Keep all existing skills") as prompt:
+            self.assertEqual(installer._replacement_policy(["alpha", "beta"]), "keep")
+        self.assertEqual(prompt.call_args.kwargs["default"], 0)
+
+    def test_bulk_policy_maps_review_and_replace(self):
+        for label, expected in (("Review individually", "review"),
+                                ("Replace all existing skills", "replace")):
+            with self.subTest(label=label):
+                with patch.object(installer, "_radio", return_value=label):
+                    self.assertEqual(installer._replacement_policy(["alpha"]), expected)
+
+    def test_bulk_keep_installs_new_skills_without_changing_existing_ones(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            checkout = base / "checkout"
+            for name in ("alpha", "beta"):
+                skill = checkout / "skills" / name
+                skill.mkdir(parents=True)
+                (skill / "SKILL.md").write_text(f"---\nname: {name}\n---\nNew\n")
+            root = base / "destination"
+            existing = root / "skills/alpha"
+            existing.mkdir(parents=True)
+            (existing / "SKILL.md").write_text("Local edits\n")
+            catalog = {"sources": {"local": {"local": True, "directory": "skills"}}}
+            with patch.object(installer, "CHECKOUT", checkout):
+                with patch.object(installer, "_is_terminal", return_value=True):
+                    with patch.object(installer, "_replacement_policy", return_value="keep"):
+                        installer.install(root, catalog, {"alpha": "local", "beta": "local"})
+            self.assertEqual((existing / "SKILL.md").read_text(), "Local edits\n")
+            self.assertIn("name: beta", (root / "skills/beta/SKILL.md").read_text())
+
+    def test_bulk_keep_preserves_existing_skill(self):
+        catalog = installer.read_json(installer.CATALOG)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            existing = root / "skills/harness"
+            existing.mkdir(parents=True)
+            (existing / "SKILL.md").write_text("Local edits\n")
+            with patch.object(installer, "_is_terminal", return_value=True):
+                with patch.object(installer, "_replacement_policy", return_value="keep"):
+                    installer.install(root, catalog, {"harness": catalog["general"]["harness"]})
+            self.assertEqual((existing / "SKILL.md").read_text(), "Local edits\n")
+
+    def test_bulk_replace_installs_selected_existing_skill(self):
+        catalog = installer.read_json(installer.CATALOG)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            existing = root / "skills/harness"
+            existing.mkdir(parents=True)
+            (existing / "SKILL.md").write_text("Local edits\n")
+            with patch.object(installer, "_is_terminal", return_value=True):
+                with patch.object(installer, "_replacement_policy", return_value="replace"):
+                    installer.install(root, catalog, {"harness": catalog["general"]["harness"]})
+            self.assertEqual((existing / "SKILL.md").read_bytes(),
+                             (ROOT / "skills/harness/SKILL.md").read_bytes())
+
+    def test_cancellation_during_replacement_review_does_not_install(self):
+        catalog = installer.read_json(installer.CATALOG)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            existing = root / "skills/harness"
+            existing.mkdir(parents=True)
+            (existing / "SKILL.md").write_text("Local edits\n")
+            with patch.object(installer, "_is_terminal", return_value=True):
+                with patch.object(installer, "_replacement_policy", return_value="review"):
+                    with patch.object(installer, "_confirm_replace", side_effect=KeyboardInterrupt):
+                        with self.assertRaises(KeyboardInterrupt):
+                            installer.install(root, catalog, {"harness": catalog["general"]["harness"]})
+            self.assertEqual((existing / "SKILL.md").read_text(), "Local edits\n")
+            self.assertFalse((root / ".i02-harness/lock").exists())
+
+    def test_picker_filters_skills_case_insensitively(self):
+        self.assertEqual(prompts._filter_skills(["alpha", "Beta"], "ALP"), ["alpha"])
+
+    def test_picker_ctrl_a_selects_then_clears_all(self):
+        selected = set()
+        choices = ["alpha", "beta", "gamma"]
+        selected = prompts._picker_key(selected, choices, ["alpha"], 0, 1)
+        self.assertEqual(selected, set(choices))
+        selected = prompts._picker_key(selected, choices, ["alpha"], 0, 1)
+        self.assertEqual(selected, set())
+
+    def test_picker_space_toggles_focused_skill(self):
+        self.assertEqual(
+            prompts._picker_key(set(), ["alpha", "beta"], ["beta"], 0, ord(" ")),
+            {"beta"},
+        )
+
+    def test_picker_space_ignores_missing_visible_cursor(self):
+        self.assertEqual(prompts._picker_key({"alpha"}, ["alpha"], [], 0, ord(" ")), {"alpha"})
+
     def test_radio_reprompts_after_unicode_digit_input(self):
         with patch("builtins.input", side_effect=["²", "1"]):
             with patch("builtins.print"):
-                self.assertEqual(installer._radio("Choose", ["one"]), "one")
+                self.assertEqual(prompts._radio("Choose", ["one"]), "one")
 
     def test_catalog_is_validated_before_selection_prompt(self):
         catalog = installer.read_json(installer.CATALOG)

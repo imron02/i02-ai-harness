@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 
+from skill_prompts import _checkbox, _is_terminal, _radio
+
 CATALOG = Path(__file__).resolve().with_name("skills-catalog.json")
 CHECKOUT = CATALOG.parent.parent
 RECEIPT = ".i02-harness.json"
@@ -72,58 +74,27 @@ def _detect_profile(catalog, project):
     return None
 
 
-def _radio(title, choices):
-    print(title)
-    for index, choice in enumerate(choices, 1):
-        print(f"  ( ) {index}) {choice}")
-    while True:
-        print(f"Choose [1-{len(choices)}]:")
-        answer = input().strip()
-        try:
-            selection = int(answer)
-        except ValueError:
-            selection = 0
-        if 1 <= selection <= len(choices):
-            return choices[selection - 1]
-        print("Choose a listed number.")
-
-
-def _checkbox(title, choices):
-    print(title)
-    for index, choice in enumerate(choices, 1):
-        print(f"  [ ] {index}) {choice}")
-    print("Enter numbers separated by commas. Enter 'all' for all.")
-    while True:
-        print("Skills:")
-        answer = input().strip().lower()
-        if answer == "all":
-            return list(choices)
-        try:
-            selected = sorted({int(value.strip()) for value in answer.split(",") if value.strip()})
-        except ValueError:
-            selected = []
-        if selected and all(1 <= index <= len(choices) for index in selected):
-            return [choices[index - 1] for index in selected]
-        print("Choose one or more listed numbers, or 'all'.")
-
-
 def select_entries(catalog, global_scope, project):
     catalog_entries(catalog)
     if global_scope:
         general = catalog["general"]
-        choice = _radio("Global install: choose skill set", ["Install all general skills", "Choose skills"])
-        if choice == "Install all general skills":
-            return general
-        names = _checkbox("Select general skills", list(general))
+        if not _is_terminal():
+            choice = _radio("Global install: choose skill set", ["Install all general skills", "Choose skills"])
+            if choice == "Install all general skills":
+                return general
+        names = _checkbox("Select skills to install", list(general))
         return {name: general[name] for name in names}
 
     profiles = catalog["profiles"]
     detected = _detect_profile(catalog, project)
     confirmed_detection = False
     if detected:
-        print(f"Detected {detected} framework. Is this correct? [Y/n]:")
-        answer = input().strip().lower()
-        confirmed_detection = answer in ("", "y", "yes")
+        if _is_terminal():
+            confirmed_detection = _radio(f"Detected {detected} framework. Is this correct?", ["Yes", "No"]) == "Yes"
+        else:
+            print(f"Detected {detected} framework. Is this correct? [Y/n]:")
+            answer = input().strip().lower()
+            confirmed_detection = answer in ("", "y", "yes")
         selected = detected if confirmed_detection else None
     else:
         print("No supported framework detected.")
@@ -132,8 +103,12 @@ def select_entries(catalog, global_scope, project):
         selected = _radio("Choose framework profile", list(profiles))
     entries = profiles[selected]["skills"]
     if confirmed_detection:
-        print("Also install Harness? [y/N]:")
-        if input().strip().lower() in ("y", "yes"):
+        if _is_terminal():
+            add_harness = _radio("Also install Harness?", ["No", "Yes"]) == "Yes"
+        else:
+            print("Also install Harness? [y/N]:")
+            add_harness = input().strip().lower() in ("y", "yes")
+        if add_harness:
             entries = {**entries, **profiles["harness"]["skills"]}
     return entries
 
@@ -179,6 +154,19 @@ def _restore_backup(target, destination, backup, receipt):
         shutil.rmtree(backup)
 
 
+def _existing_skill(target, state, name):
+    destination = target / name
+    _restore_backup(target, destination, state / f"backup-{name}", destination / RECEIPT)
+    if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+        raise ValueError(f"CONFLICT: {name}")
+    if destination.exists():
+        definition = destination / "SKILL.md"
+        if definition.is_symlink() or not definition.is_file():
+            raise ValueError(f"CONFLICT: {name}")
+        return True
+    return False
+
+
 def _replace_package(target, staged, destination, backup):
     target.mkdir(exist_ok=True)
     original_receipt = None
@@ -222,8 +210,19 @@ def _replace_package(target, staged, destination, backup):
 
 
 def _confirm_replace(name):
+    if _is_terminal():
+        return _radio(f"Replace {name}? Local changes will be overwritten.", ["Keep", "Replace"]) == "Replace"
     print(f"Skill exists: {name}. Replace? [y/N]")
     return input().strip().lower() in ("y", "yes")
+
+
+def _replacement_policy(names):
+    options = ["Keep all existing skills", "Review individually", "Replace all existing skills"]
+    choice = _radio(
+        f"{len(names)} selected skills already exist. Replacement overwrites local changes.",
+        options, default=0,
+    )
+    return {options[0]: "keep", options[1]: "review", options[2]: "replace"}[choice]
 
 
 def _fetch_source(staging, source, descriptor, origin, mirror, git_env):
@@ -335,20 +334,23 @@ def install(root, catalog, entries=None, dry_run=False):
         raise ValueError(f"Skill scope is locked: {lock}") from error
     staging = None
     try:
+        decisions = {}
+        if _is_terminal():
+            existing = []
+            for name in entries:
+                if _existing_skill(target, state, name):
+                    existing.append(name)
+            if existing:
+                policy = _replacement_policy(existing)
+                decisions = {name: policy == "replace" or (policy == "review" and _confirm_replace(name))
+                             for name in existing}
         staging = Path(tempfile.mkdtemp(prefix="stage-", dir=state))
         for name, reference in entries.items():
             source, descriptor, relative, origin = source_details(catalog, reference, name)
             destination = target / name
-            receipt = destination / RECEIPT
             backup = state / f"backup-{name}"
-            _restore_backup(target, destination, backup, receipt)
-            if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
-                raise ValueError(f"CONFLICT: {name}")
-            if destination.exists():
-                definition = destination / "SKILL.md"
-                if definition.is_symlink() or not definition.is_file():
-                    raise ValueError(f"CONFLICT: {name}")
-                if not _confirm_replace(name):
+            if _existing_skill(target, state, name):
+                if not (decisions[name] if name in decisions else _confirm_replace(name)):
                     print(f"Kept: {name}")
                     continue
             checkout = _fetch_source(staging, source, descriptor, origin, mirror, git_env)
@@ -399,12 +401,18 @@ def main(argv=None):
             raise ValueError(f"Expected an existing directory: {base}")
         catalog = read_json(CATALOG)
         entries = select_entries(catalog, options.global_scope, base)
+        if not entries:
+            print("No skills selected. Installation cancelled.")
+            return 0
         install(base / ".agents", catalog, entries=entries, dry_run=options.dry_run)
         if options.project is not None:
             _seed_harness_config(base, options.dry_run)
     except (OSError, ValueError, KeyError, EOFError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("\nInstallation cancelled.", file=sys.stderr)
+        return 130
     return 0
 
 

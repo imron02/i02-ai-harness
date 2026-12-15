@@ -56,7 +56,7 @@ def main():
         root = Path(temp).resolve()
         scripts = root / "checkout" / "scripts"
         scripts.mkdir(parents=True)
-        for name in ("install_skills.py", "skills-catalog.json"):
+        for name in ("install_skills.py", "skill_prompts.py", "skills-catalog.json"):
             shutil.copyfile(ROOT / "scripts" / name, scripts / name)
         mirrors = root / "mirrors"
         catalog = mirror_catalog(scripts.parent, mirrors)
